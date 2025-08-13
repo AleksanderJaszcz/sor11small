@@ -103,15 +103,9 @@
                 <div class="item pb_50">
                     <h2 class="heading">Na skróty:</h2>
                     <ul class="useful-links">
-                        {{-- TODO: Convert back to dynamic routes --}}
-                        <li><a href="#"><i class="fas fa-angle-right"></i> Strona główna</a></li>
-                        <li><a href="#"><i class="fas fa-angle-right"></i> Pełna oferta wycieczek 2024/2025</a></li>
-                        <li><a href="#"><i class="fas fa-angle-right"></i> Aktualności</a></li>
-                        {{-- Original dynamic routes:
-                        <li><a href="{{ route('home') }}"><i class="fas fa-angle-right"></i> Strona główna</a></li>
+                        <li><a href="{{ route('home')}}"><i class="fas fa-angle-right"></i> Strona główna</a></li>
                         <li><a href="{{ route('packages') }}"><i class="fas fa-angle-right"></i> Pełna oferta wycieczek 2024/2025</a></li>
-                        <li><a href="{{ route('blog') }}"><i class="fas fa-angle-right"></i> Aktualności</a></li>
-                        --}}
+                        <li><a href="{{ route('blog')}}"><i class="fas fa-angle-right"></i> Aktualności</a></li>
                     </ul>
                 </div>
             </div>
@@ -119,17 +113,9 @@
                 <div class="item pb_50">
                     <h2 class="heading">Przydatne linki:</h2>
                     <ul class="useful-links">
-                        {{-- TODO: Convert back to dynamic routes --}}
-                        <li><a href="#"><i class="fas fa-angle-right"></i> FAQ</a></li>
-                        <li><a href="#"><i class="fas fa-angle-right"></i> Dokumenty</a></li>
-                        <li><a href="#"><i class="fas fa-angle-right"></i> Ubezpieczenia</a></li>
-                        <li><a href="#"><i class="fas fa-angle-right"></i> Kontakt</a></li>
-                        {{-- Original dynamic routes:
-                        <li><a href="faq.html"><i class="fas fa-angle-right"></i> FAQ</a></li>
-                        <li><a href="terms.html"><i class="fas fa-angle-right"></i> Dokumenty</a></li>
-                        <li><a href="{{ route('documents') }}"><i class="fas fa-angle-right"></i> Ubezpieczenia</a></li>
-                        <li><a href="contact.html"><i class="fas fa-angle-right"></i> Kontakt</a></li>
-                        --}}
+                        <li><a href="{{ route('documents') }}"><i class="fas fa-angle-right"></i> Dokumenty</a></li>
+                        <li><a href="{{ route('insurance') }}"><i class="fas fa-angle-right"></i> Ubezpieczenia</a></li>
+                        <li><a href="{{ route('contact') }}"><i class="fas fa-angle-right"></i> Kontakt</a></li>
                     </ul>
                 </div>
             </div>
@@ -149,13 +135,13 @@
                         <div class="left">
                             <i class="fas fa-phone"></i>
                         </div>
-                        <div class="right">rafa@bprafa.pl</div>
+                        <div class="right"><a href="mailto:rafa@bprafa.pl"style="all:unset ">rafa@bprafa.pl</a></div>
                     </div>
                     <div class="list-item">
                         <div class="left">
                             <i class="fas fa-envelope"></i>
                         </div>
-                        <div class="right">+48 606 102 243</div>
+                        <div class="right"><a href="tel:606102243" style="all:unset ">+48 606 102 243</a></div>
                     </div>
                 </div>
             </div>
@@ -182,6 +168,8 @@
 
 
 <script src="{{ asset('dist-front/js/custom.js') }}"></script>
+
+@stack('scripts')
 
 @if($errors->any())
     @foreach ($errors->all() as $error)

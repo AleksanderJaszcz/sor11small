@@ -39,19 +39,23 @@
         <div class="contact-divide-box">
             <div class="contact-section-left">
                 <div class="header"><h1>Kontakt</h1></div>
+                    <h3 class="header">Biuro Podróży "RAFA" - Rafał Latos</h3>
                 <div class="description">
-                    <a href="tel:606102243"><div class="phone">
-                            <i class="fas fa-phone"></i>+ 48 606 102 243
+                    <div class="opening-horus" style="padding-bottom: 1em;"><b>Godziny otwarcia:</b> pon-pt.: 10.00-16.00</b></div>
+                    <a href="tel:606102243" style="color: black"><div class="phone">
+                            <i class="fas fa-phone"></i>&nbsp;+ 48 606 102 243 </a>/&nbsp;<a href="tel:606896795" style="color: black">+ 48 606 896 795 </a>/&nbsp;<a href="tel:660699210" style="color: black">+ 48 660 699 210 
                         </div></a>
-                    <a href="mailto:rafa@bprafa.pl"><div class="mail">
-                            <i class="fas fa-envelope"></i> rafa@bprafa.pl
+                    <a href="mailto:rafa@bprafa.pl" style="color: black; "><div class="mail">
+                            <i class="fas fa-envelope"></i>&nbsp; rafa@bprafa.pl
                         </div></a>
 
 <div class="adress">
-    <h1 class="header">Biuro Podróży Rafa</h1>
     <div><i class="fas fa-map-marker-alt"></i> Marii Konopnickiej 6,</div>
-    <div>00-491 Warszawa</div>
+    <div>00-491 Warszawa, Polska</div>
 </div>
+<div class="info-business" style="padding-top: 1em;">   <b>NIP:</b> 716-250-87-61<br><b>REGON:</b> 432298189<br><b>Konto:</b> Bank Millennium S.A.
+<br>10 1160 2202 0000 0002 0065 6958</div>
+
 <div class="map" style="width:100%; height:min(40vw,350px); margin-top:1em; padding-right:2em; padding-top:1em;">
     <iframe
         src="https://www.google.com/maps?q=Marii+Konopnickiej+6,+Warszawa&output=embed"

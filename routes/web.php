@@ -11,17 +11,42 @@ use App\Http\Controllers\EventPriceDescriptionController;
 
 // === FRONTEND ROUTES (dodane z mergingSOR) ===
 use App\Http\Controllers\Front\FrontController;
+use App\Models\Place;
 
-Route::post('/send-email', [FrontController::class, 'sendEmail'])->name('send-email');
-Route::get('/', [FrontController::class, 'home'])->name('home');
-Route::get('/directory-packages', [FrontController::class, 'directorypackages'])->name('directory-packages');
-Route::get('/blog', [FrontController::class, 'blog'])->name('blog');
-Route::get('/blog/{slug}', [FrontController::class, 'blogPost'])->name('blog.post');
-Route::get('/packages', [FrontController::class, 'packages'])->name('packages');
-Route::get('/package/{slug}', [FrontController::class, 'package'])->name('package');
-Route::get('/insurance', [FrontController::class, 'insurance'])->name('insurance');
-Route::get('/documents', [FrontController::class, 'documents'])->name('documents');
-Route::get('/contact', [FrontController::class, 'contact'])->name('contact');
+// Redirect old root to canonical region root using cookie (handled by middleware later)
+Route::get('/', function() {
+    $cookieId = request()->cookie('start_place_id');
+    $slug = 'region';
+    if ($cookieId && ($pl = Place::find($cookieId))) {
+        $slug = \Illuminate\Support\Str::slug($pl->name);
+    }
+    return redirect()->route('home', ['regionSlug' => $slug]);
+});
+
+Route::group(['prefix' => '{regionSlug}', 'where' => ['regionSlug' => '[A-Za-z0-9\-]+']], function () {
+    Route::post('/send-email', [FrontController::class, 'sendEmail'])->name('send-email');
+    Route::get('/', [FrontController::class, 'home'])->name('home');
+    Route::get('/directory-packages', [FrontController::class, 'directorypackages'])->name('directory-packages');
+    Route::get('/blog', [FrontController::class, 'blog'])->name('blog');
+    Route::get('/blog/{slug}', [FrontController::class, 'blogPost'])->name('blog.post');
+    Route::get('/packages', [FrontController::class, 'packages'])->name('packages');
+    Route::get('/packages/partial', [FrontController::class, 'packagesPartial'])->name('packages.partial');
+    Route::get('/package/{slug}', [FrontController::class, 'package'])->name('package');
+    // Pretty package route remains the same pattern but now nested (duplicated regionSlug) -> keep original outside group
+    Route::get('/insurance', [FrontController::class, 'insurance'])->name('insurance');
+    Route::get('/documents', [FrontController::class, 'documents'])->name('documents');
+    Route::get('/contact', [FrontController::class, 'contact'])->name('contact');
+});
+
+// SEO friendly pretty package route stays global to avoid double region slug
+Route::get('/{regionSlug}/{dayLength}/{id}/{slug}', [FrontController::class, 'packagePretty'])
+    ->where([
+        'regionSlug' => '[A-Za-z0-9\-]+',
+        'dayLength' => '[0-9]+-dniowe',
+        'id' => '[0-9]+',
+        'slug' => '[A-Za-z0-9\-]+'
+    ])
+    ->name('package.pretty');
 
 
 // Import/eksport CSV dla Eventów
@@ -45,7 +70,7 @@ Route::get('/test-drag-drop', function () {
         
         // Utwórz instancję komponentu
         $kanban = new \App\Filament\Resources\EventTemplateResource\Widgets\EventProgramKanban();
-        $kanban->eventTemplate = $eventTemplate;
+    $kanban->record = $eventTemplate;
         
         // Sprawdź, czy są jakieś punkty programu
         $pivotRecords = \Illuminate\Support\Facades\DB::table('event_template_event_template_program_point')

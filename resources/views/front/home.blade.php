@@ -194,7 +194,7 @@
                                                 @endif
                                             </div>
                                         </div>
-                                        <a href="{{ route('package',$item->slug) }}" class="offer">Pokaż ofertę</a>
+                                        <a href="{{ $item->prettyUrl() }}" class="offer">Pokaż ofertę</a>
                                     </div>
                                 </div>
                             @endforeach

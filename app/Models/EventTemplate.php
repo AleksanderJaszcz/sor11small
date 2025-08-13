@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Str;
 
 /**
  * Model EventTemplate
@@ -323,5 +324,31 @@ class EventTemplate extends Model
     public function taxes()
     {
         return $this->belongsToMany(Tax::class, 'event_template_tax');
+    }
+
+    /**
+     * Build canonical pretty URL for this event template.
+    * Pattern: /{region-name}/{duration}-dniowe/{id}/{slug}
+     * Region currently derived from cookie/default (no Region model present) -> 'region'
+     */
+    public function prettyUrl(?int $startPlaceId = null): string
+    {
+        $effectiveStartPlaceId = $startPlaceId
+            ?: (request()->cookie('start_place_id') ? (int) request()->cookie('start_place_id') : null)
+            ?: (isset($GLOBALS['current_start_place_id']) ? (int)$GLOBALS['current_start_place_id'] : null);
+
+        $regionSlug = 'region';
+        if ($effectiveStartPlaceId) {
+            $place = \App\Models\Place::find($effectiveStartPlaceId);
+            if ($place) {
+                $regionSlug = Str::slug($place->name);
+            }
+        } elseif (function_exists('request') && request()->route('regionSlug')) {
+            $regionSlug = request()->route('regionSlug');
+        }
+
+        $dayLength = ($this->duration_days ?? 0) . '-dniowe';
+        $slug = $this->slug ?: Str::slug($this->name);
+        return route('package.pretty', compact('regionSlug', 'dayLength', 'slug') + ['id' => $this->id]);
     }
 }

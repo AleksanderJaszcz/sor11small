@@ -21,13 +21,11 @@
   color: #222;
   font-weight: 700;
 }
-.day-itinerary ul li .program-point-description {
-  color: #555;
-  margin-left: 0.3em;
+
+.day-itinerary ul.program-children > li {
+    margin-bottom: 0em !important;
 }
-  #itinerary {
-    margin-right: 0 !important;
-  }
+
 @media (max-width: 767px) {
   .package-page-layout-section-two .column-left {
     flex: 1 1 100%;
@@ -3565,6 +3563,7 @@ select {
         text-wrap: auto;
     }
 
+
     .package-box-name a{
         color: #333;
     }
@@ -3722,6 +3721,10 @@ select {
 
     }
 
+        .package-box-subtitle{
+        font-size: 85% !important;
+        font-weight: 400;
+    }
 
     /* older */
 

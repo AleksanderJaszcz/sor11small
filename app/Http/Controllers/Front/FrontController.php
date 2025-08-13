@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Models\BlogPost;
 use App\Models\EventTemplate;
 use App\Models\EventTemplateStartingPlaceAvailability;
+use App\Models\EventTemplatePricePerPerson;
+use App\Models\Currency;
 use App\Models\Place;
 use App\Models\EventType;
 use Illuminate\Http\Request;
@@ -83,6 +85,20 @@ class FrontController extends Controller
 
     $region_id = $request->region_id ?? Cookie::get('region_id', 16);
 
+        // NEW: start places (for unified selector functionality, appearance unchanged)
+        $startPlaceIds = EventTemplateStartingPlaceAvailability::query()
+            ->select('start_place_id')
+            ->distinct()
+            ->pluck('start_place_id');
+        $startPlaces = Place::whereIn('id', $startPlaceIds)->orderBy('name')->get();
+        $currentStartPlaceId = $request->get('start_place_id');
+        if (!$currentStartPlaceId) {
+            $currentStartPlaceId = $request->cookie('start_place_id');
+        }
+        if ($currentStartPlaceId && !$startPlaces->where('id', (int)$currentStartPlaceId)->first()) {
+            $currentStartPlaceId = null; // invalid -> reset
+        }
+
         if ($request->region_id) {
             Cookie::queue('region_id', $request->region_id, 60 * 24 * 365); // 1 year expiration
         }
@@ -107,16 +123,41 @@ class FrontController extends Controller
             return $eventTemplate;
         };
 
-        $random_one_day = \App\Models\EventTemplate::where('duration_days', '=', 1)->take(8)->get()->map($mapEventTemplate);
-        $random_one_day_mobile = \App\Models\EventTemplate::where('duration_days', '=', 1)->take(3)->get()->map($mapEventTemplate);
-        $random_two_day = \App\Models\EventTemplate::where('duration_days', '=', 2)->take(8)->get()->map($mapEventTemplate);
-        $random_three_day = \App\Models\EventTemplate::where('duration_days', '=', 3)->take(8)->get()->map($mapEventTemplate);
-        $random_four_day = \App\Models\EventTemplate::where('duration_days', '=', 4)->take(8)->get()->map($mapEventTemplate);
-        $random_five_day = \App\Models\EventTemplate::where('duration_days', '=', 5)->take(8)->get()->map($mapEventTemplate);
-        $random_six_day = \App\Models\EventTemplate::where('duration_days', '>=', 6)->take(8)->get()->map($mapEventTemplate);
+        // Helper closure to fetch templates filtered by selected start_place availability (if chosen)
+        $fetchByDuration = function($operator, $value, $limit) use ($mapEventTemplate, $request) {
+            $q = \App\Models\EventTemplate::query()
+                ->where('is_active', true)
+                ->when($operator === '>=', fn($qq) => $qq->where('duration_days', '>=', $value), fn($qq) => $qq->where('duration_days', $value))
+                ->orderByDesc('id') // deterministic-ish newest first
+                ->with(['startingPlaceAvailabilities']);
 
-    $destinations = class_exists('App\\Models\\Destination') ? \App\Models\Destination::orderBy('name','asc')->get() : collect();
-    $regions = class_exists('App\\Models\\Region') ? \App\Models\Region::orderBy('name','asc')->get() : collect();
+            $startPlaceId = $request->get('start_place_id') ?: $request->cookie('start_place_id');
+            if ($startPlaceId) {
+                $q->whereHas('startingPlaceAvailabilities', function($sub) use ($startPlaceId) {
+                    $sub->where('start_place_id', (int)$startPlaceId)->where('available', true);
+                });
+            }
+            return $q->take($limit)->get()->map($mapEventTemplate);
+        };
+
+        $random_one_day = $fetchByDuration('=', 1, 8);
+        $random_one_day_mobile = $fetchByDuration('=', 1, 3);
+        $random_two_day = $fetchByDuration('=', 2, 8);
+        $random_three_day = $fetchByDuration('=', 3, 8);
+        $random_four_day = $fetchByDuration('=', 4, 8);
+        $random_five_day = $fetchByDuration('=', 5, 8);
+        $random_six_day = $fetchByDuration('>=', 6, 8);
+
+    $destinations = collect();
+    $regions = collect();
+    $destinationModel = 'App\\Models\\Destination';
+    $regionModel = 'App\\Models\\Region';
+    if (class_exists($destinationModel)) {
+        $destinations = $destinationModel::orderBy('name','asc')->get();
+    }
+    if (class_exists($regionModel)) {
+        $regions = $regionModel::orderBy('name','asc')->get();
+    }
 
         $lengths = \App\Models\EventTemplate::select('duration_days')
             ->whereNotNull('duration_days')
@@ -157,7 +198,7 @@ class FrontController extends Controller
             'random_two_day', 'random_one_day_mobile', 'random_one_day',
             'destinations', 'regions', 'lengths', 'packages',
             'form_name', 'form_min_price', 'form_max_price', 'form_destination_id',
-            'region_id', 'form_length_id'
+            'region_id', 'form_length_id', 'startPlaces', 'currentStartPlaceId'
         ));
     }
     public function home(Request $request)
@@ -231,8 +272,27 @@ class FrontController extends Controller
         // Pobierz prawdziwe dane z bazy
         $length_id = request('length_id');
         $sort_by = request('sort_by');
-        $start_place_id = request('start_place_id');
         $event_type_id = request('event_type_id');
+
+        // Najpierw route param regionSlug -> start_place
+        $start_place_id = null;
+        $regionSlug = request()->route('regionSlug');
+        if ($regionSlug && $regionSlug !== 'region') {
+            $place = Place::all()->first(function($pl) use ($regionSlug){ return str()->slug($pl->name) === $regionSlug; });
+            if ($place) {
+                $start_place_id = $place->id;
+                // Upewnij się, że cookie nadpisane, aby JS nie przywrócił starej wartości
+                Cookie::queue('start_place_id', (string)$start_place_id, 60 * 24 * 365);
+            }
+        }
+        // Jeśli nie było route slug konkretnego miejsca – dopuszczamy query param
+        if (!$start_place_id) {
+            $start_place_id = request('start_place_id');
+        }
+        // Fallback cookie
+        if (!$start_place_id) {
+            $start_place_id = request()->cookie('start_place_id');
+        }
 
         // Pobierz unikalne start_place_id z event_template_starting_place_availability
         $startPlaceIds = EventTemplateStartingPlaceAvailability::query()
@@ -245,16 +305,11 @@ class FrontController extends Controller
         $usedDefaultWarszawa = false;
         
         // Jeśli nie ma wybranego start_place_id w URL lub jest pusty, sprawdź cookie
-        if (!$start_place_id || $start_place_id === '') {
-            $start_place_id = request()->cookie('start_place_id');
-            
-            // Jeśli nie ma cookie lub cookie ma nieprawidłową wartość, ustaw Warszawa jako domyślną
-            if (!$start_place_id || !$startPlaces->where('id', $start_place_id)->first()) {
-                $warszawaPlace = $startPlaces->firstWhere('name', 'Warszawa');
-                if ($warszawaPlace) {
-                    $start_place_id = $warszawaPlace->id;
-                    $usedDefaultWarszawa = true;
-                }
+        if (!$start_place_id || !$startPlaces->where('id', $start_place_id)->first()) {
+            $warszawaPlace = $startPlaces->firstWhere('name', 'Warszawa');
+            if ($warszawaPlace) {
+                $start_place_id = $warszawaPlace->id;
+                $usedDefaultWarszawa = true;
             }
         }
 
@@ -262,7 +317,14 @@ class FrontController extends Controller
         $eventTypes = EventType::orderBy('name')->get();
 
         $eventTemplate = EventTemplate::where('is_active', true)
-            ->with(['tags', 'programPoints', 'startingPlaceAvailabilities.startPlace', 'eventTypes'])
+            ->with([
+                'tags',
+                'programPoints',
+                'startingPlaceAvailabilities.startPlace',
+                'eventTypes',
+                'pricesPerPerson.eventTemplateQty',
+                'pricesPerPerson.currency',
+            ])
             ->when($length_id, function($query) use ($length_id) {
                 if ($length_id === '6plus') {
                     $query->where('duration_days', '>=', 6);
@@ -272,7 +334,8 @@ class FrontController extends Controller
             })
             ->when($start_place_id, function($query) use ($start_place_id) {
                 $query->whereHas('startingPlaceAvailabilities', function($q) use ($start_place_id) {
-                    $q->where('start_place_id', $start_place_id);
+                    $q->where('start_place_id', $start_place_id)
+                      ->where('available', true);
                 });
             })
             ->when($event_type_id, function($query) use ($event_type_id) {
@@ -322,6 +385,51 @@ class FrontController extends Controller
             $eventTemplate = $eventTemplate->sortByDesc('name', SORT_NATURAL|SORT_FLAG_CASE)->values();
         }
 
+        // Ujednolicenie z widokiem szczegółu: ceny PLN, >0, filtrowane po start_place_id, jedna najnowsza cena na qty + minimalna dla listy
+        $plnCurrencyIds = Currency::where(function ($q) {
+            $q->where('name', 'like', '%polski%złoty%')
+                ->orWhere('name', 'like', '%złoty%polski%')
+                ->orWhere('name', '=', 'Polski złoty')
+                ->orWhere('name', '=', 'Złoty polski')
+                ->orWhere('code', '=', 'PLN');
+        })->pluck('id')->toArray();
+
+        $eventTemplate = $eventTemplate->map(function($item) use ($plnCurrencyIds, $start_place_id) {
+            // Ceny tylko dla wybranego start_place_id; jeśli nie wybrano żadnego, weź ceny globalne (start_place_id = null)
+            $prices = $item->pricesPerPerson
+                ->filter(function($p) use ($plnCurrencyIds, $start_place_id) {
+                    if (!in_array($p->currency_id, $plnCurrencyIds)) return false;
+                    if ($p->price_per_person <= 0) return false;
+                    if ($start_place_id) {
+                        return (int) $p->start_place_id === (int) $start_place_id;
+                    }
+                    return $p->start_place_id === null;
+                })
+                ->groupBy('event_template_qty_id')
+                ->map(fn($group) => $group->sortByDesc('id')->first())
+                ->values();
+
+        // Ustaw przefiltrowane ceny jako relację (dla spójności w widokach)
+            $item->setRelation('pricesPerPerson', $prices);
+
+            // computed_price: minimalna dostępna cena po filtrach
+            $min = $prices->count() ? $prices->min('price_per_person') : null;
+            $item->computed_price = $min !== null ? (float) $min : null;
+            return $item;
+        });
+
+        // Jeśli użytkownik wybrał region (start_place_id) – usuń eventy bez cen (>0) dla tego miejsca
+        if ($start_place_id) {
+            $eventTemplate = $eventTemplate->filter(function ($item) {
+                return $item->pricesPerPerson && $item->pricesPerPerson->count() > 0;
+            })->values();
+            // Dodatkowo: zachowaj tylko te eventy, które mają availability dla wybranego start_place_id
+            $eventTemplate = $eventTemplate->filter(function ($item) use ($start_place_id) {
+                return $item->startingPlaceAvailabilities && $item->startingPlaceAvailabilities->contains(function($av) use ($start_place_id) {
+                    return (int)$av->start_place_id === (int)$start_place_id && $av->available; });
+            })->values();
+        }
+
         return view('front.packages', [
             'eventTemplate' => $eventTemplate,
             'startPlaces' => $startPlaces,
@@ -332,17 +440,284 @@ class FrontController extends Controller
         ]);
     }
 
+    /**
+     * Partial HTML with filtered packages list for live search (AJAX)
+     */
+    public function packagesPartial(Request $request)
+    {
+        $length_id = $request->get('length_id');
+        $sort_by = $request->get('sort_by');
+        $start_place_id = $request->get('start_place_id');
+        $event_type_id = $request->get('event_type_id');
+        $destination_name = $request->get('destination_name');
+    $min_price = $request->get('min_price');
+    $max_price = $request->get('max_price');
+    $qtyRequested = $request->get('qty');
+
+        $eventTemplate = EventTemplate::where('is_active', true)
+            ->with([
+                'tags',
+                'programPoints',
+                'startingPlaceAvailabilities.startPlace',
+                'eventTypes',
+                // ceny za osobę + warianty qty do wyliczeń
+                'pricesPerPerson.eventTemplateQty',
+                'pricesPerPerson.currency',
+            ])
+            ->when($length_id, function($query) use ($length_id) {
+                if ($length_id === '6plus') {
+                    $query->where('duration_days', '>=', 6);
+                } elseif ($length_id) {
+                    $query->where('duration_days', $length_id);
+                }
+            })
+            ->when($start_place_id, function($query) use ($start_place_id) {
+                $query->whereHas('startingPlaceAvailabilities', function($q) use ($start_place_id) {
+                    $q->where('start_place_id', $start_place_id)
+                      ->where('available', true);
+                });
+            })
+            ->when($event_type_id, function($query) use ($event_type_id) {
+                $query->whereHas('eventTypes', function($q) use ($event_type_id) {
+                    $q->where('event_types.id', $event_type_id);
+                });
+            })
+            ->get();
+
+        if ($destination_name) {
+            $search = $this->removeDiacritics(mb_strtolower($destination_name));
+            $eventTemplate = $eventTemplate->filter(function($item) use ($search) {
+                $name = $this->removeDiacritics(mb_strtolower($item->name));
+                $nameMatch = strpos($name, $search) !== false;
+                $tagMatch = $item->tags && $item->tags->contains(function($tag) use ($search) {
+                    $tagName = $this->removeDiacritics(mb_strtolower($tag->name));
+                    return strpos($tagName, $search) !== false;
+                });
+                return $nameMatch || $tagMatch;
+            })->values();
+        }
+
+        // Oblicz computed_price na podstawie najbliższych progów qty i przefiltruj po cenie
+        // Waluty PLN jak w package()
+        $plnCurrencyIds = Currency::where(function ($q) {
+            $q->where('name', 'like', '%polski%złoty%')
+                ->orWhere('name', 'like', '%złoty%polski%')
+                ->orWhere('name', '=', 'Polski złoty')
+                ->orWhere('name', '=', 'Złoty polski')
+                ->orWhere('code', '=', 'PLN');
+        })->pluck('id')->toArray();
+
+        $qtyInt = $qtyRequested !== null && $qtyRequested !== '' ? max(1, (int) $qtyRequested) : null;
+
+    $eventTemplate = $eventTemplate->map(function ($item) use ($plnCurrencyIds, $start_place_id, $qtyInt) {
+            // Zbierz najnowszą cenę per qty (PLN, >0) wyłącznie dla wybranego start_place_id (lub globalnych, gdy brak wyboru)
+            $prices = $item->pricesPerPerson
+                ->filter(function($p) use ($plnCurrencyIds, $start_place_id) {
+                    if (!in_array($p->currency_id, $plnCurrencyIds)) return false;
+                    if ($p->price_per_person <= 0) return false;
+                    if ($start_place_id) {
+                        return (int) $p->start_place_id === (int) $start_place_id;
+                    }
+                    return $p->start_place_id === null;
+                })
+                ->groupBy('event_template_qty_id')
+                ->map(fn($group) => $group->sortByDesc('id')->first())
+                ->values();
+
+            // Podmień relację, aby widok korzystał z przefiltrowanych cen
+            $item->setRelation('pricesPerPerson', $prices);
+
+            // Mapa qty=>price
+            $qtyToPrice = [];
+            foreach ($prices as $price) {
+                $q = $price->eventTemplateQty->qty ?? null;
+                if ($q !== null) {
+                    $qtyToPrice[(int)$q] = (float) $price->price_per_person;
+                }
+            }
+            ksort($qtyToPrice);
+
+            // Wylicz computed_price dla żądanego qty (najbliższy próg)
+            $computed = null;
+            if ($qtyInt && !empty($qtyToPrice)) {
+                if (isset($qtyToPrice[$qtyInt])) {
+                    $computed = $qtyToPrice[$qtyInt];
+                } else {
+                    $lowerQty = null; $upperQty = null;
+                    foreach (array_keys($qtyToPrice) as $q) {
+                        if ($q < $qtyInt) $lowerQty = $q;
+                        if ($q > $qtyInt) { $upperQty = $q; break; }
+                    }
+                    if ($lowerQty === null) {
+                        $computed = $qtyToPrice[$upperQty] ?? null;
+                    } elseif ($upperQty === null) {
+                        $computed = $qtyToPrice[$lowerQty] ?? null;
+                    } else {
+                        $dl = abs($qtyInt - $lowerQty);
+                        $du = abs($upperQty - $qtyInt);
+                        $computed = $dl <= $du ? $qtyToPrice[$lowerQty] : $qtyToPrice[$upperQty];
+                    }
+                }
+            }
+
+            // Fallback: minimalna cena, gdy brak qty lub brak dopasowań
+            if ($computed === null && !empty($qtyToPrice)) {
+                $computed = min($qtyToPrice);
+            }
+
+            $item->computed_price = $computed;
+            return $item;
+        });
+
+        // Usuń eventy bez cen dla wybranego start_place_id
+        if ($start_place_id) {
+            $eventTemplate = $eventTemplate->filter(function($item){
+                return $item->pricesPerPerson && $item->pricesPerPerson->count() > 0;
+            })->values();
+            $eventTemplate = $eventTemplate->filter(function ($item) use ($start_place_id) {
+                return $item->startingPlaceAvailabilities && $item->startingPlaceAvailabilities->contains(function($av) use ($start_place_id) {
+                    return (int)$av->start_place_id === (int)$start_place_id && $av->available; });
+            })->values();
+        }
+
+        // Filtr po zakresie cen, jeśli podano min/max
+        if ($min_price !== null && $min_price !== '') {
+            $minP = (float) $min_price;
+            $eventTemplate = $eventTemplate->filter(function($item) use ($minP) {
+                return $item->computed_price !== null ? ($item->computed_price >= $minP) : true;
+            })->values();
+        }
+        if ($max_price !== null && $max_price !== '') {
+            $maxP = (float) $max_price;
+            $eventTemplate = $eventTemplate->filter(function($item) use ($maxP) {
+                return $item->computed_price !== null ? ($item->computed_price <= $maxP) : true;
+            })->values();
+        }
+
+        // Sorting
+        if ($sort_by === 'price_asc') {
+            $eventTemplate = $eventTemplate->sort(function($a, $b) {
+                $aPrice = is_numeric($a->computed_price) ? (float)$a->computed_price : INF;
+                $bPrice = is_numeric($b->computed_price) ? (float)$b->computed_price : INF;
+                return $aPrice <=> $bPrice;
+            })->values();
+        } elseif ($sort_by === 'price_desc') {
+            $eventTemplate = $eventTemplate->sort(function($a, $b) {
+                $aPrice = is_numeric($a->computed_price) ? (float)$a->computed_price : -INF;
+                $bPrice = is_numeric($b->computed_price) ? (float)$b->computed_price : -INF;
+                return $bPrice <=> $aPrice;
+            })->values();
+        } elseif ($sort_by === 'name_asc') {
+            $eventTemplate = $eventTemplate->sortBy('name', SORT_NATURAL|SORT_FLAG_CASE)->values();
+        } elseif ($sort_by === 'name_desc') {
+            $eventTemplate = $eventTemplate->sortByDesc('name', SORT_NATURAL|SORT_FLAG_CASE)->values();
+        }
+
+        return view('front.partials.packages-list', [
+            'eventTemplate' => $eventTemplate,
+            'requestedQty' => $qtyInt,
+            'start_place_id' => $start_place_id,
+        ]);
+    }
+
     public function package($slug)
     {
-        // Pobierz konkretny EventTemplate na podstawie slug
         $eventTemplate = EventTemplate::where('slug', $slug)
+            ->where('is_active', true)
+            ->firstOrFail();
+    // Determine start place only from cookie now (no query param kept)
+    $startPlaceId = request()->cookie('start_place_id');
+    return redirect()->to($eventTemplate->prettyUrl($startPlaceId ? (int)$startPlaceId : null), 301);
+    }
+
+    public function packagePretty($regionSlug, $dayLength, $id, $slug)
+    {
+        $eventTemplate = EventTemplate::where('id', $id)
             ->where('is_active', true)
             ->with(['tags', 'programPoints'])
             ->firstOrFail();
 
+        // Always resolve start_place_id from regionSlug
+        $startPlaceId = null;
+        if ($regionSlug && $regionSlug !== 'region') {
+            $place = Place::all()->first(function($pl) use ($regionSlug){ return str()->slug($pl->name) === $regionSlug; });
+            if ($place) {
+                $startPlaceId = $place->id;
+            }
+        }
+
+        // If not found, fallback to null (no cookie fallback, strict URL-based)
+
+        // Optionally, redirect if regionSlug does not match canonical slug for selected place
+        $expectedRegion = $startPlaceId ? str()->slug(optional(Place::find($startPlaceId))->name) : 'region';
+        $expectedDay = ($eventTemplate->duration_days ?? 0) . '-dniowe';
+        $expectedSlug = $eventTemplate->slug;
+        if ($regionSlug !== $expectedRegion || $dayLength !== $expectedDay || $slug !== $expectedSlug) {
+            return redirect()->to($eventTemplate->prettyUrl($startPlaceId ? (int)$startPlaceId : null), 301);
+        }
+
+    // Pricing logic (PLN only, filtered by start_place_id)
+        $plnCurrencyIds = Currency::where(function ($q) {
+            $q->where('name', 'like', '%polski%złoty%')
+                ->orWhere('name', 'like', '%złoty%polski%')
+                ->orWhere('name', '=', 'Polski złoty')
+                ->orWhere('name', '=', 'Złoty polski')
+                ->orWhere('code', '=', 'PLN');
+        })->pluck('id')->toArray();
+
+        $pricesQuery = EventTemplatePricePerPerson::with(['eventTemplateQty', 'currency'])
+            ->where('event_template_id', $eventTemplate->id)
+            ->whereIn('currency_id', $plnCurrencyIds)
+            ->where('price_per_person', '>', 0);
+        if ($startPlaceId) {
+            $pricesQuery->where('start_place_id', (int) $startPlaceId);
+        } else {
+            $pricesQuery->whereNull('start_place_id');
+        }
+        $filteredPrices = $pricesQuery
+            ->orderBy('event_template_qty_id')
+            ->orderByDesc('id')
+            ->get()
+            ->groupBy('event_template_qty_id')
+            ->map(fn($group) => $group->first())
+            ->values();
+        $eventTemplate->setRelation('pricesPerPerson', $filteredPrices);
+
+        // Previous / next within same start place availability (by numeric ID)
+        $prevPackage = null; $nextPackage = null;
+        if ($startPlaceId) {
+            $prevPackage = EventTemplate::where('is_active', true)
+                ->where('id', '<', $eventTemplate->id)
+                ->whereHas('startingPlaceAvailabilities', function($q) use ($startPlaceId){
+                    $q->where('start_place_id', $startPlaceId)->where('available', true);
+                })
+                ->orderBy('id', 'desc')
+                ->first();
+            $nextPackage = EventTemplate::where('is_active', true)
+                ->where('id', '>', $eventTemplate->id)
+                ->whereHas('startingPlaceAvailabilities', function($q) use ($startPlaceId){
+                    $q->where('start_place_id', $startPlaceId)->where('available', true);
+                })
+                ->orderBy('id', 'asc')
+                ->first();
+        } else {
+            // Fallback global (no start place chosen) - only templates with no start place specific pricing required.
+            $prevPackage = EventTemplate::where('is_active', true)
+                ->where('id', '<', $eventTemplate->id)
+                ->orderBy('id', 'desc')
+                ->first();
+            $nextPackage = EventTemplate::where('is_active', true)
+                ->where('id', '>', $eventTemplate->id)
+                ->orderBy('id', 'asc')
+                ->first();
+        }
+
         return view('front.package', [
             'eventTemplate' => $eventTemplate,
-            'item' => $eventTemplate, // alias dla kompatybilności z szablonem
+            'item' => $eventTemplate,
+            'start_place_id' => $startPlaceId,
+            'prevPackage' => $prevPackage,
+            'nextPackage' => $nextPackage,
         ]);
     }
 
@@ -363,27 +738,7 @@ class FrontController extends Controller
 
     public function sendEmail(Request $request)
     {
-        // Walidacja (przykład)
-        $validated = $request->validate([
-            'name' => 'required',
-            'email' => 'required|email',
-            'telephone' => 'nullable',
-            'message' => 'required',
-        ]);
-
-        // Log debug info to confirm controller is called
-        Log::info('sendEmail controller called', $validated);
-
-        // Wysyłka maila (do loga)
-        Mail::raw(
-            "Imię i nazwisko: {$validated['name']}\nEmail: {$validated['email']}\nTelefon: {$validated['telephone']}\nWiadomość: {$validated['message']}",
-            function($mail) use ($validated) {
-                $mail->to('test@example.com')
-                    ->subject('Nowa wiadomość z formularza kontaktowego');
-            }
-        );
-
-        return redirect()->back()->with('success', 'Wiadomość została wysłana!');
-    }
-
+    // Walidacja (przykład)
+    // ...existing code...
 }
+    }
